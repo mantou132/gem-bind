@@ -213,7 +213,10 @@ export class GemBindMarkedElement extends GemElement {
 
   #ob = new MutationObserver(() => this.update());
   #marked = new Marked();
-  #htmlCache = new Map<string, TemplateResult>();
+  /** Token raw → HTML, skips parsing unchanged tokens. */
+  #htmlCache = new Map<string, string>();
+  /** HTML → template, so a token whose raw changes but HTML does not (e.g. an unclosed custom block) keeps its DOM. */
+  #templateCache = new Map<string, TemplateResult>();
   #streamVisibleText = '';
   #streamFadeRanges: FadeRange[] = [];
   #streamRangeId = 0;
@@ -249,6 +252,7 @@ export class GemBindMarkedElement extends GemElement {
     this.#marked = new Marked();
     if (this.extensions) this.#marked.use(...this.extensions);
     this.#htmlCache.clear();
+    this.#templateCache.clear();
   };
 
   #cancelStreamCleanup() {
@@ -318,18 +322,19 @@ export class GemBindMarkedElement extends GemElement {
   render = () => {
     const tokens = this.#marked.lexer(this.textContent || '');
     const next: TemplateResult[] = [];
-    const nextCache = new Map<string, TemplateResult>();
+    const nextHtmlCache = new Map<string, string>();
+    const nextTemplateCache = new Map<string, TemplateResult>();
     for (const token of tokens) {
-      let result = this.#htmlCache.get(token.raw);
-      if (!result) {
-        const content = this.#marked.parser([token]);
-        // Marked has already produced HTML, so use it as a static Gem template.
-        result = html([content] as unknown as TemplateStringsArray);
-      }
-      nextCache.set(token.raw, result);
+      const content = this.#htmlCache.get(token.raw) ?? this.#marked.parser([token]);
+      // Marked has already produced HTML, so use it as a static Gem template.
+      // Gem keys templates by the strings array, so the same array keeps the rendered DOM.
+      const result = this.#templateCache.get(content) ?? html([content] as unknown as TemplateStringsArray);
+      nextHtmlCache.set(token.raw, content);
+      nextTemplateCache.set(content, result);
       next.push(result);
     }
-    this.#htmlCache = nextCache;
+    this.#htmlCache = nextHtmlCache;
+    this.#templateCache = nextTemplateCache;
     return html`${next}`;
   };
 }
