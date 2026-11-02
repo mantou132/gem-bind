@@ -115,7 +115,7 @@ importers:
         specifier: ^0.0.3
         version: link:../map
       '@gem-bind/marked':
-        specifier: ^0.0.7
+        specifier: ^0.0.8
         version: link:../marked
       '@gem-bind/mermaid':
         specifier: ^0.0.7
