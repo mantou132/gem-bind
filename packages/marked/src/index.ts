@@ -191,6 +191,79 @@ const animateTextRanges = (
   }
 };
 
+const isInUnclosedFence = (source: string) => {
+  let fenceChar = '';
+  let fenceLen = 0;
+  for (const line of source.split('\n')) {
+    const match = /^[ \t]{0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+    if (!match) continue;
+    const [, fence, rest] = match;
+    if (!fenceChar) {
+      if (fence[0] === '`' && rest.includes('`')) continue;
+      fenceChar = fence[0];
+      fenceLen = fence.length;
+    } else if (fence[0] === fenceChar && fence.length >= fenceLen && /^[ \t]*$/.test(rest)) {
+      fenceChar = '';
+      fenceLen = 0;
+    }
+  }
+  return Boolean(fenceChar);
+};
+
+/** Avoid layout jumps while streaming an unclosed `[label](url` or `![alt](url` at the tail. */
+const normalizeStreamingMarkdown = (source: string) => {
+  if (!source.includes('](') || isInUnclosedFence(source)) return source;
+  const lineStart = source.lastIndexOf('\n') + 1;
+  const line = source.slice(lineStart);
+  const brackets: { start: number; isImage: boolean }[] = [];
+  let codeTicks = 0;
+
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '\\' && !codeTicks) {
+      i += 1;
+      continue;
+    }
+    if (ch === '`') {
+      let ticks = 1;
+      while (line[i + ticks] === '`') ticks += 1;
+      if (codeTicks === 0) {
+        codeTicks = ticks;
+      } else if (codeTicks === ticks) {
+        codeTicks = 0;
+      }
+      i += ticks - 1;
+      continue;
+    }
+    if (codeTicks) continue;
+
+    if (ch === '[') {
+      const isImage = i > 0 && line[i - 1] === '!' && (i < 2 || line[i - 2] !== '\\');
+      brackets.push({ start: isImage ? i - 1 : i, isImage });
+    } else if (ch === ']' && brackets.length) {
+      const open = brackets.pop()!;
+      if (line[i + 1] !== '(') continue;
+      let depth = 1;
+      let j = i + 2;
+      for (; j < line.length && depth > 0; j += 1) {
+        if (line[j] === '\\') {
+          j += 1;
+        } else if (line[j] === '(') {
+          depth += 1;
+        } else if (line[j] === ')') {
+          depth -= 1;
+        }
+      }
+      if (depth > 0) {
+        return open.isImage ? source.slice(0, lineStart + open.start) : `${source.slice(0, lineStart + i + 1)}(#)`;
+      }
+      i = j - 1;
+    }
+  }
+
+  return source;
+};
+
 @customElement('gem-bind-marked')
 @adoptedStyle(streamKeyframesStyle)
 @adoptedStyle(style)
@@ -320,7 +393,8 @@ export class GemBindMarkedElement extends GemElement {
   };
 
   render = () => {
-    const tokens = this.#marked.lexer(this.textContent || '');
+    const raw = this.textContent || '';
+    const tokens = this.#marked.lexer(this.streaming ? normalizeStreamingMarkdown(raw) : raw);
     const next: TemplateResult[] = [];
     const nextHtmlCache = new Map<string, string>();
     const nextTemplateCache = new Map<string, TemplateResult>();
