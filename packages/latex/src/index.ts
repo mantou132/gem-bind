@@ -10,15 +10,17 @@ const style = css`
   :host {
     display: inline-block;
     max-width: 100%;
-    vertical-align: -0.08em;
+    overflow-x: auto;
+    overflow-y: hidden;
+    vertical-align: text-bottom;
+    scrollbar-width: thin;
   }
 
   :host([block]) {
     display: block;
     margin: 0.5rem 0;
-    overflow-x: auto;
+    overflow-y: auto;
     vertical-align: initial;
-    scrollbar-width: thin;
   }
 
   :host([block]):focus-visible {
